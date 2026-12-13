@@ -77,7 +77,8 @@ async function check() {
 
   const main = fs.readFileSync(path.join(__dirname, "..", "desktop", "main.js"), "utf8");
   const accessible = new Set(["/repo/.venv/bin/freehand", "/resources/freehand/freehand", "/installed/freehand"]);
-  const context = vm.createContext({ __dirname: "/repo/desktop", path, os, app: { isPackaged: false },
+  // The real path module follows the host, so pin POSIX paths here and win32 paths below.
+  const context = vm.createContext({ __dirname: "/repo/desktop", path: path.posix, os, app: { isPackaged: false },
     process: { env: { PATH: "/installed" }, platform: "darwin", resourcesPath: "/resources" },
     fs: { constants: { X_OK: 1 }, accessSync(file) { if (!accessible.has(file)) throw new Error("missing"); } },
     readState: () => ({}),
@@ -95,14 +96,23 @@ async function check() {
   accessible.delete("/resources/freehand/freehand");
   assert.equal(cli(), "/installed/freehand");
   // Windows: the bundled and installed CLIs are freehand.exe
+  const win = path.win32;
+  Object.assign(context, { path: win, __dirname: "C:\\repo\\desktop" });
   context.process.platform = "win32";
-  accessible.add("/resources/freehand/freehand.exe");
+  context.process.env.PATH = "C:\\installed";
+  context.process.resourcesPath = "C:\\resources";
+  accessible.add("C:\\repo\\.venv\\Scripts\\freehand.exe");
+  assert.equal(cli(), "C:\\repo\\.venv\\Scripts\\freehand.exe");
+  accessible.delete("C:\\repo\\.venv\\Scripts\\freehand.exe");
+  accessible.add("C:\\resources\\freehand\\freehand.exe");
   context.app.isPackaged = true;
-  assert.equal(cli(), path.join("/resources", "freehand", "freehand.exe"));
+  assert.equal(cli(), "C:\\resources\\freehand\\freehand.exe");
   context.app.isPackaged = false;
-  accessible.delete("/resources/freehand/freehand.exe");
-  accessible.add(path.join("/installed", "freehand.exe"));
-  assert.equal(cli(), path.join("/installed", "freehand.exe"));
+  accessible.delete("C:\\resources\\freehand\\freehand.exe");
+  accessible.add("C:\\installed\\freehand.exe");
+  assert.equal(cli(), "C:\\installed\\freehand.exe");
+  Object.assign(context, { path: path.posix, __dirname: "/repo/desktop" });
+  Object.assign(context.process, { env: { PATH: "/installed" }, resourcesPath: "/resources" });
   context.process.platform = "darwin";
 
   let setShortcuts, remembered;
