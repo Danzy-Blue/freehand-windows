@@ -129,10 +129,10 @@ class Snapshots:
             with open(self.git_dir / "freehand.lock", "a+") as f:
                 flocked = False
                 try:
-                    import fcntl
-                    fcntl.flock(f, fcntl.LOCK_EX)
+                    from freehand.runtime import oscompat
+                    oscompat.lock(f)
                     flocked = True
-                except (ImportError, OSError):   # pragma: no cover  (no flock: the thread lock still holds)
+                except OSError:   # pragma: no cover  (no lock: the thread lock still holds)
                     pass
                 self._held = 1
                 self._flocked = flocked

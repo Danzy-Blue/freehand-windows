@@ -31,7 +31,6 @@ import os
 import random
 import re
 import shutil
-import signal
 import socket
 import ssl
 import subprocess
@@ -45,11 +44,6 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # type: ignore[assignment]
-
 try:                                   # imported as freehand.runtime.agent
     from . import auth as _auth
     from . import providers as _providers
@@ -57,6 +51,7 @@ try:                                   # imported as freehand.runtime.agent
     from . import progress as _progress
     from . import shellenv as _shellenv
     from . import calltrace as _trace
+    from . import oscompat as _os
 except ImportError:                    # run as a script (container mode): its own directory holds the siblings
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import auth as _auth  # noqa: E402
@@ -65,6 +60,7 @@ except ImportError:                    # run as a script (container mode): its o
     import progress as _progress  # noqa: E402
     import shellenv as _shellenv  # noqa: E402
     import calltrace as _trace  # noqa: E402
+    import oscompat as _os  # noqa: E402
 # Re-exported: the stream helpers live with the providers.
 StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamInterrupted
 iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
@@ -304,6 +300,14 @@ def _tool_specs(user: str) -> list[dict[str, Any]]:
             f"Run a bash command (bash -lc) as {user} in the workdir from config.json. Returns combined stdout+stderr and the "
             "exit code; the process group is killed after timeout_s seconds (default from config.json). For a job that "
             "should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later."
+        ) if not _os.IS_WINDOWS else (
+            f"Run a shell command as {user} in the workdir from config.json, on native Windows: "
+            f"{_os.shell_description()}. Returns combined stdout+stderr and the exit code; the process tree is killed "
+            "after timeout_s seconds (default from config.json). For a job that should keep running, start it "
+            "detached and log to a file, then read the file later"
+            + (": Start-Process -WindowStyle Hidden CMD -RedirectStandardOutput LOG."
+               if _os.find_shell()[0] == _os.POWERSHELL else
+               ": nohup CMD > LOG 2>&1 &")
         ),
         "parameters": {
             "type": "object",
@@ -341,7 +345,7 @@ def write_json(path: Path, data: Any) -> bytes:
     raw = (json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_bytes(raw)
-    os.replace(tmp, path)
+    _os.replace(tmp, path)
     return raw
 
 
@@ -803,10 +807,7 @@ class Agent:
             self._cancel.set()
             proc, resp, abort = self._proc, self._resp, self._abort
         if proc is not None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            _os.kill_group(proc.pid)
         if abort is not None:
             try:
                 abort()
@@ -1522,37 +1523,27 @@ class Agent:
             if blocked:
                 return f"bash: blocked by hook: {blocked}"
         t1 = now()
-        shell = shutil.which("bash") or shutil.which("sh") or "bash"
         with open(outfile, "wb") as f:
             f.write(f"$ {cmd}\n".encode())
             f.flush()
-            argv = [shell, "-lc", cmd]
+            argv = _os.shell_argv(cmd)
             p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+                                 stdin=subprocess.DEVNULL, env=env, **_os.group_kwargs())
             with self._cancel_lock:
                 self._proc = p
                 cancelled = self._cancel.is_set()
             if cancelled:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
+                _os.kill_group(p.pid)
             killed = False
             try:
                 rc = p.wait(timeout=timeout)
             except KeyboardInterrupt:          # the person interrupted: the command's own session never sees Ctrl-C
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                _os.kill_group(p.pid)
                 p.wait()
                 raise
             except subprocess.TimeoutExpired:
                 killed = True
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                _os.kill_group(p.pid)
                 rc = p.wait()
             finally:
                 with self._cancel_lock:
@@ -1584,19 +1575,16 @@ class Agent:
     @contextlib.contextmanager
     def _session_lock(self) -> Iterator[None]:
         """Advisory lock per session directory so two processes (e.g. CLI and Web) cannot corrupt one session."""
-        if fcntl is None:
-            yield
-            return
         self.state_dir.mkdir(parents=True, exist_ok=True)
         with open(self.state_dir / "session.lock", "a+") as f:
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _os.lock(f, blocking=False)
             except BlockingIOError:
                 raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
             try:
                 yield
             finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+                _os.unlock(f)
 
     # ---- loop ----------------------------------------------------------------------------------------------------------- #
     def status_line(self) -> str:

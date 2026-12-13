@@ -1,0 +1,102 @@
+name: Windows
+
+# The Windows port's own checks: the platform layer and the bash tool on a real Windows machine, then the bundled
+# CLI (PyInstaller) and the desktop installer (Electron + NSIS), uploaded as a build artifact.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (windows-latest, Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv sync --locked --extra dev --python 3.12
+      - run: uv run --no-sync pyflakes src tests
+      - name: Platform layer, shell tool and CLI on Windows
+        run: >-
+          uv run --no-sync pytest -q -o faulthandler_timeout=120
+          tests/test_oscompat.py
+          "tests/test_runtime.py::test_loop_runs_bash_then_finishes_and_carries_reasoning"
+          "tests/test_runtime.py::test_bash_timeout_kills_process_group"
+          tests/test_ux_matrix.py::test_windows_is_not_turned_away
+      - name: Desktop app finds the Windows CLI
+        run: node tests/desktop_development.js
+      - name: Doctor
+        shell: pwsh
+        run: |
+          $env:FREEHAND_HOME = Join-Path $env:RUNNER_TEMP "fh-home"
+          $env:OPENAI_API_KEY = "ci-placeholder"
+          uv run --no-sync freehand doctor
+          exit 0
+      # Upstream's whole core suite, for information: much of it still drives POSIX terminals directly.
+      - name: Upstream core suite (informational)
+        continue-on-error: true
+        timeout-minutes: 30
+        run: uv run --no-sync pytest -q -o faulthandler_timeout=120 --suite=core -p no:cacheprovider
+
+  build:
+    name: Build CLI bundle and installer
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv sync --locked --python 3.12
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Bundle the CLI and build the NSIS installer
+        working-directory: desktop
+        run: npm run dist:win
+      - name: Install silently and start the installed CLI
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/dist -Filter "Freehand-Setup-*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "no installer was built" }
+          Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
+          $cli = Join-Path $env:LOCALAPPDATA "Programs\Freehand\resources\freehand\freehand.exe"
+          if (-not (Test-Path $cli)) {
+            $cli = Get-ChildItem (Join-Path $env:LOCALAPPDATA "Programs") -Recurse -Filter freehand.exe |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $cli) { throw "the installed CLI was not found" }
+          $env:FREEHAND_HOME = Join-Path $env:RUNNER_TEMP "fh-installed"
+          & $cli --version
+          if ($LASTEXITCODE -ne 0) { throw "installed CLI failed to start" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: freehand-windows-installer
+          path: |
+            desktop/dist/Freehand-Setup-*.exe
+            desktop/dist/*.blockmap
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: freehand-windows-cli
+          path: desktop/runtime/freehand
+          if-no-files-found: error
+          retention-days: 30

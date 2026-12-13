@@ -6,13 +6,10 @@ A separate process group per server lets cancellation stop HTTP requests as well
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
-import os
 import queue
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -22,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
+from freehand.runtime import oscompat
 from freehand import mcp, session
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -166,8 +164,7 @@ class Slot:
             proc, self.proc = self.proc, None
             if proc:
                 # Killing the whole group also closes any browser/MCP descendants started by the server.
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                oscompat.kill_group(proc.pid)
                 proc.wait()
                 proc.stdin.close()
                 proc.stdout.close()
@@ -188,7 +185,7 @@ class Slot:
                                else [sys.executable, "-m", "freehand.acp_mcp"])
                     self.proc = subprocess.Popen(command,
                                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                                                 stderr=subprocess.DEVNULL, **oscompat.group_kwargs())
                     proc, replies = self.proc, self.replies
                     proc.stdin.write((json.dumps({"name": self.name, "spec": self.spec}) + "\n").encode())
 
@@ -226,7 +223,7 @@ class Broker:
         state.mkdir(exist_ok=True)
         self.lease = (state / "acp.lock").open("a")
         try:
-            fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oscompat.lock(self.lease, blocking=False)
         except OSError:
             self.lease.close()
             raise ValueError("This session is already connected to another ACP client.") from None
@@ -238,21 +235,29 @@ class Broker:
         self.sock: socket.socket | None = None
         try:
             old = binding(directory, reconnect=True) or {}
-            self.root = Path(tempfile.mkdtemp(prefix="freehand-acp-", dir="/tmp"))
-            self.path = self.root / "mcp.sock"
-            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            self.sock.bind(str(self.path))
-            self.sock.listen(16)
-            self.sock.settimeout(.1)
+            if not hasattr(socket, "AF_UNIX"):
+                # Windows Python has no Unix domain sockets: client-supplied servers cannot be offered privately.
+                if specs:
+                    raise ValueError("MCP servers supplied by the ACP client are not supported on Windows yet; "
+                                     "add them to Freehand's own settings with `freehand mcp add` instead.")
+                self.path = Path()
+            else:
+                self.root = Path(tempfile.mkdtemp(prefix="freehand-acp-", dir="/tmp"))
+                self.path = self.root / "mcp.sock"
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.bind(str(self.path))
+                self.sock.listen(16)
+                self.sock.settimeout(.1)
             removed = sorted(set(old.get("names", []) + old.get("removed", [])) - specs.keys())
             # Keep names outside transient state too: losing the socket marker must not enable global fallback.
             info = metadata(directory)
             info["acp_mcp_names"] = sorted(set(removed) | specs.keys())
             session._atomic_write_json(directory / "session.json", info)
-            session._atomic_write_json(directory / MARKER, {"socket": str(self.path), "names": list(specs),
-                                                           "removed": removed})
+            session._atomic_write_json(directory / MARKER, {"socket": str(self.path) if self.sock else "",
+                                                           "names": list(specs), "removed": removed})
             self.thread = threading.Thread(target=self.serve, name="freehand-acp-mcp", daemon=True)
-            self.thread.start()
+            if self.sock:
+                self.thread.start()
         except Exception:
             if self.sock:
                 self.sock.close()
@@ -302,11 +307,15 @@ class Broker:
 
     def close(self) -> None:
         self.closed.set()
-        self.sock.close()
+        if self.sock:
+            self.sock.close()
         for slot in self.slots.values():
             slot.stop()
-        self.thread.join(1)
-        shutil.rmtree(self.root)
+        if self.thread.is_alive():
+            self.thread.join(1)
+        if self.root:
+            shutil.rmtree(self.root)
+        oscompat.unlock(self.lease)
         self.lease.close()
 
 

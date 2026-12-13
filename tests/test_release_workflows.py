@@ -87,7 +87,8 @@ def test_desktop_build_node_requirement_matches_the_toolchain_and_docs():
     for name in ("README.md", "README.zh-CN.md", "desktop/README.md"):
         source = (ROOT / name).read_text()
         assert "Node 22.12" in source
-        assert "coming soon" in source and "Linux" in source
+        # The Windows port documents its native build in WINDOWS.md; the translations keep upstream's wording.
+        assert ("WINDOWS.md" in source or "coming soon" in source) and "Linux" in source
 
 
 def test_workflows_declare_least_privilege_permissions_and_pin_third_party_actions():

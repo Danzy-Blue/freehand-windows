@@ -206,7 +206,8 @@ def find_images(text: str, cwd: Path, max_bytes: int = 4_000_000) -> tuple[list[
 
 def clipboard_image() -> bytes | None:
     """The image on the clipboard as PNG bytes, or None. macOS reads it with osascript (PNG, or TIFF converted with
-    sips); Linux with wl-paste on Wayland or xclip on X11."""
+    sips); Windows with PowerShell's System.Windows.Forms.Clipboard; Linux with wl-paste on Wayland or xclip on
+    X11."""
     try:
         if sys.platform == "darwin":
             with tempfile.TemporaryDirectory() as tmp:
@@ -223,6 +224,20 @@ def clipboard_image() -> bytes | None:
                             path = png
                         data = Path(path).read_bytes()
                         return data or None
+            return None
+        if sys.platform == "win32":
+            ps = shutil.which("powershell") or shutil.which("pwsh")
+            if not ps:
+                return None
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "clip.png")
+                script = ("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; "
+                          "$img = [System.Windows.Forms.Clipboard]::GetImage(); "
+                          f"if ($img) {{ $img.Save('{path}', [System.Drawing.Imaging.ImageFormat]::Png) }}")
+                subprocess.run([ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-Command", script],
+                               capture_output=True, timeout=10, creationflags=0x08000000)
+                if os.path.exists(path) and os.path.getsize(path):
+                    return Path(path).read_bytes()
             return None
         if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
             types = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, timeout=5).stdout
@@ -255,8 +270,9 @@ def run_shell(command: str, cwd: Path, max_chars: int = 40000,
     """Run the person's own `!command` in their shell environment. Returns (exit code, output, middle-truncated).
     *started* is given the process, so that it can be stopped (the page's Esc); it runs in a group of its own, so
     stopping it stops what it started too. *output* gets the output as it comes, for the screen to show it live."""
-    proc = subprocess.Popen(["bash", "-lc", command], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            stdin=subprocess.DEVNULL, start_new_session=True)
+    from freehand.runtime import oscompat
+    proc = subprocess.Popen(oscompat.shell_argv(command), cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL, **oscompat.group_kwargs())
     if started:
         started(proc)
     chunks = output if output is not None else []
@@ -282,13 +298,10 @@ def shown_so_far(chunks: list[bytes], limit: int = 200_000) -> str:
 
 
 def stop_shell(proc: Any) -> None:
-    import signal
+    from freehand.runtime import oscompat
+    oscompat.kill_group(proc.pid, force=False)
     try:
-        os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(2)
-    except (OSError, subprocess.TimeoutExpired):
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
+    except subprocess.TimeoutExpired:
+        oscompat.kill_group(proc.pid, force=True)
     proc.wait()

@@ -17,7 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from freehand import __version__, limits, session, workbench_state
-from freehand.runtime import auth
+from freehand.runtime import auth, oscompat
 from freehand.terminals import Terminal
 
 
@@ -76,7 +76,7 @@ def all_records(trash: bool = False) -> list[dict]:
 
 def run(cwd: Path, args: list[str], timeout: int = 20) -> str:
     try:
-        result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
+        result = subprocess.run(oscompat.resolve_command(args), cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
                                 encoding="utf-8", errors="replace", timeout=timeout,
                                 env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                                      "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
@@ -273,17 +273,7 @@ def validate_advanced(values: dict) -> None:
 
 
 def locked(path: Path) -> bool:
-    try:
-        import fcntl
-        with (path / ".state" / "session.lock").open("r") as stream:
-            try:
-                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                fcntl.flock(stream, fcntl.LOCK_UN)
-            except BlockingIOError:
-                return True
-    except (ImportError, OSError):
-        pass
-    return False
+    return oscompat.is_locked(path / ".state" / "session.lock")
 
 
 class Workbench:
@@ -575,7 +565,7 @@ class Workbench:
                 path.mkdir(parents=True, exist_ok=True)
                 temp = path / ".SKILL.md.tmp"
                 temp.write_text(text, encoding="utf-8")
-                os.replace(temp, target)
+                oscompat.replace(temp, target)
             return {"ok": True}
         if action == "repair-config":
             require(data.get("confirm") is True and self.config_problem(), "Only an invalid config can be reset here.")
@@ -617,7 +607,10 @@ class Workbench:
                 raise WorkbenchError("Unknown terminal operation.")
             return {"ok": True}
         if action == "open-folder":
-            run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
+            if sys.platform == "win32":
+                os.startfile(str(cwd))  # type: ignore[attr-defined]
+            else:
+                run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
             return {"ok": True}
         if action == "editor":
             editor = data.get("editor") or "code"
@@ -633,7 +626,8 @@ class Workbench:
             self.idle_folder(cwd)
             source = inside(cwd, data.get("path") or ".")
             raw = data.get("destination")
-            require(isinstance(raw, str) and raw.startswith(("/", "~")), "Choose an absolute destination path.")
+            require(isinstance(raw, str) and (raw.startswith(("/", "~")) or Path(raw).is_absolute()),
+                    "Choose an absolute destination path.")
             target = Path(raw).expanduser().resolve()
             require(not target.exists(),
               "The destination already exists. Choose a new name; nothing was overwritten.", 409)

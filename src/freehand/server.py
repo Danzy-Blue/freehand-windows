@@ -223,9 +223,11 @@ def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor
             os.startfile(target)
             return
         # Paths are absolute, separate argv entries: spaces, quotes and shell syntax are just filename characters.
-        result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        from freehand.runtime import oscompat
+        result = subprocess.run(oscompat.resolve_command(args), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, timeout=10)
-        if result.returncode:
+        # explorer.exe answers 1 even when it has opened the folder
+        if result.returncode and not (sys.platform == "win32" and args[0] == "explorer.exe"):
             raise ApiError(409, "The system could not open this file. Check that a suitable application is installed.")
     except (OSError, subprocess.TimeoutExpired):
         raise ApiError(409, "The system could not open this file. Use Download or Copy path instead.") from None

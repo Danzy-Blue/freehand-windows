@@ -18,7 +18,9 @@ const DEVELOPMENT = !app.isPackaged || Boolean(require("./package.json").freehan
 const SMOKE = process.env.FREEHAND_DESKTOP_SMOKE === "1";   // load the page, report, quit: for checking a build
 const recovery = require("./recovery");
 const { createNotices } = require("./notice");
-const INSTALL = "curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh";
+const INSTALL = process.platform === "win32"
+  ? "uv tool install --python 3.12 .   (from the root of the source checkout, in PowerShell)"
+  : "curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh";
 let win = null;
 let unseenTurns = 0;
 let serviceBin = null, restarting = null, serviceStale = false;
@@ -29,19 +31,21 @@ let allowedOrigin = null;                             // updated whenever keepSe
 // looked at too. FREEHAND_BIN names the command outright.
 function findFreehand() {
   if (process.env.FREEHAND_BIN) return process.env.FREEHAND_BIN;
+  const WINDOWS = process.platform === "win32", EXE = WINDOWS ? ".exe" : "";
   if (!app.isPackaged) {
     const local = path.join(__dirname, "..", ".venv", process.platform === "win32" ? "Scripts" : "bin",
       process.platform === "win32" ? "freehand.exe" : "freehand");
     try { fs.accessSync(local, fs.constants.X_OK); return local; } catch { /* use the installed CLI */ }
   }
-  const bundled = path.join(process.resourcesPath || __dirname, "freehand", "freehand");
+  const bundled = path.join(process.resourcesPath || __dirname, "freehand", "freehand" + EXE);
   try { fs.accessSync(bundled, fs.constants.X_OK); return bundled; } catch { /* development checkout */ }
   const chosen = readState().cli;
   if (chosen) { try { fs.accessSync(chosen, fs.constants.X_OK); return chosen; } catch { /* moved */ } }
   const dirs = [...(process.env.PATH || "").split(path.delimiter), path.join(os.homedir(), ".local", "bin"),
-                "/opt/homebrew/bin", "/usr/local/bin"];
+                ...(WINDOWS ? [] : ["/opt/homebrew/bin", "/usr/local/bin"])];
   for (const dir of dirs) {
-    const candidate = path.join(dir, "freehand");
+    if (!dir) continue;
+    const candidate = path.join(dir, "freehand" + EXE);
     try {
       fs.accessSync(candidate, fs.constants.X_OK);
       return candidate;
@@ -91,7 +95,9 @@ const rememberFolder = (folder) => { if (folder === null || isFolder(folder)) re
 function startServer(bin) {
   return new Promise((resolve, reject) => {
     let out = "", err = "";
-    const run = spawn(bin, ["web", "--background"], { cwd: lastFolder(), stdio: ["ignore", "pipe", "pipe"] });
+    // windowsHide: the CLI is a console program, and Windows would otherwise open a console window for it.
+    const run = spawn(bin, ["web", "--background"], { cwd: lastFolder(), stdio: ["ignore", "pipe", "pipe"],
+                                                      windowsHide: true });
     const timer = setTimeout(() => { run.kill();
       reject(new Error("Local service startup timed out (45 seconds).")); }, 45000);
     run.on("error", (error) => { clearTimeout(timer); reject(error); });
@@ -451,6 +457,9 @@ ipcMain.handle("ack-ui-state", (event, changes) => {
 let installedUpdates = null;
 async function checkUpdates() {
   if (DEVELOPMENT) return { message: "Updates are available in installed releases, not development builds." };
+  // Upstream publishes no Windows installer: the unofficial Windows build is updated by installing a newer one.
+  if (process.platform === "win32") return { message: "This unofficial Windows build does not update itself. "
+    + "Install a newer Freehand-Setup .exe from the Windows port's releases." };
   if (!installedUpdates) {
     const metadata = require("./package.json");
     let packageType = process.env.APPIMAGE ? "AppImage" : "";

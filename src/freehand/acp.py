@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from freehand import __version__, acp_mcp, control, mcp, session
 from freehand.runtime.agent import image_part
@@ -395,6 +395,8 @@ class Stdio:
 
     def write(self) -> None:
         fd = sys.stdout.fileno()
+        if os.name == "nt":
+            return self._write_windows(fd)
         os.set_blocking(fd, False)
         try:
             while not self.stopped.is_set():
@@ -419,6 +421,72 @@ class Stdio:
         finally:
             self.stopped.set()                 # however the writer ends, no sender is left waiting for room
 
+    def _write_windows(self, fd: int) -> None:
+        """Windows cannot select() on a pipe: each message is written by a helper thread, and a write that has not
+        finished after STALL_S counts as a client that has stopped reading."""
+        try:
+            while not self.stopped.is_set():
+                try:
+                    data = self.queue.get(timeout=.1)
+                except queue.Empty:
+                    if self.done.is_set():
+                        return
+                    continue
+                finished, failed = threading.Event(), threading.Event()
+
+                def put(data: bytes = data) -> None:
+                    view = memoryview(data)
+                    try:
+                        while view:
+                            view = view[os.write(fd, view):]
+                    except OSError:
+                        failed.set()
+                    finally:
+                        finished.set()
+
+                threading.Thread(target=put, name="freehand-acp-write", daemon=True).start()
+                if not finished.wait(self.STALL_S) or failed.is_set():
+                    return
+        finally:
+            self.stopped.set()
+
+
+def _stdin_chunks(fd: int, stopped: threading.Event) -> Iterator[bytes | None]:
+    """Chunks of standard input as they come; None when none came within a tenth of a second, b"" at the end.
+    POSIX polls with select(); Windows, which cannot select() on a pipe, reads in a thread."""
+    if os.name != "nt":
+        while not stopped.is_set():
+            if not select.select([fd], [], [], .1)[0]:
+                yield None
+                continue
+            chunk = os.read(fd, 65536)
+            yield chunk
+            if not chunk:
+                return
+        return
+    chunks: queue.Queue[bytes] = queue.Queue(maxsize=64)
+
+    def read() -> None:
+        try:
+            while True:
+                chunk = os.read(fd, 65536)
+                chunks.put(chunk)
+                if not chunk:
+                    return
+        except OSError:
+            chunks.put(b"")
+
+    threading.Thread(target=read, name="freehand-acp-stdin", daemon=True).start()
+    while not stopped.is_set():
+        try:
+            chunk = chunks.get(timeout=.1)
+        except queue.Empty:
+            yield None
+            continue
+        yield chunk
+        if not chunk:
+            return
+
 
 def run(overrides: dict[str, Any] | None = None) -> int:
     wire = Stdio()
@@ -431,11 +499,9 @@ def run(overrides: dict[str, Any] | None = None) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     try:
-        fd = sys.stdin.fileno()
-        while not wire.stopped.is_set():
-            if not select.select([fd], [], [], .1)[0]:
+        for chunk in _stdin_chunks(sys.stdin.fileno(), wire.stopped):
+            if chunk is None:
                 continue
-            chunk = os.read(fd, 65536)
             if not chunk:
                 break
             buffer += chunk

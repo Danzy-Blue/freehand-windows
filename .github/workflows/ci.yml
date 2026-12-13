@@ -1,10 +1,11 @@
 name: CI
 
+# Windows port: upstream's Linux/macOS matrix runs only when started by hand (or by a pull request), so that
+# pushes to this repository spend Actions minutes on the Windows workflow (windows.yml) alone.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

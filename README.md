@@ -13,6 +13,11 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3A78FF?style=for-the-badge&labelColor=0B0B0C"></a>
 </p>
 
+> [!IMPORTANT]
+> **Unofficial Windows port** of [microsoft/FreeHand](https://github.com/microsoft/FreeHand), not made or supported by
+> Microsoft. See [WINDOWS.md](WINDOWS.md) for what changed. Freehand has **no sandbox**: commands the model runs have
+> your full user permissions.
+
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a></p>
 
 # Freehand
@@ -54,7 +59,9 @@ them well: with weaker models, traditional harnesses still do better ([Results](
 ## Install
 
 Supported platforms: **macOS and Linux**. The CLI and web interface also run in Linux under WSL2.
-**Native Windows: coming soon.** Desktop builds target macOS (Apple Silicon and Intel) and Linux (x64);
+**Native Windows: this repository is an unofficial port** that runs natively on Windows 10/11 (x64), with a
+desktop installer; see [WINDOWS.md](WINDOWS.md), including its warning that Freehand has no sandbox.
+Desktop builds target macOS (Apple Silicon and Intel), Linux (x64) and Windows (x64);
 see [desktop/README.md](desktop/README.md) for build details.
 
 On macOS or Linux:

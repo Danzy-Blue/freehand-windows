@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   smoke:
+    if: github.repository == 'microsoft/FreeHand'   # needs upstream's provider keys; skipped in the Windows port
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
