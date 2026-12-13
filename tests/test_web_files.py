@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from html import escape
+import os
 import subprocess
 import threading
 from types import SimpleNamespace
@@ -260,7 +261,8 @@ def test_native_actions_are_authenticated_post_only_and_use_argv(client, launche
 def test_programs_cannot_be_opened_and_html_downloads_cannot_execute(client, launches, monkeypatch):
     sid = client.request("/api/sessions", {})[1]["id"]
     at = f"/api/sessions/{sid}"
-    for name in ("run.sh", "run.command", "evil.app", "evil.desktop", "evil.html", "macro.docm", "exec.pdf"):
+    marked = ("exec.pdf",) if os.name != "nt" else ()       # Windows has no executable bit to mark a PDF with
+    for name in ("run.sh", "run.command", "evil.app", "evil.desktop", "evil.html", "macro.docm") + marked:
         path = client.hub.cwd / name
         path.write_text("<script>alert(1)</script>")
         if name == "exec.pdf":

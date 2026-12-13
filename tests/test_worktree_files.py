@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from pathlib import Path
 from urllib.parse import quote
 
@@ -272,7 +273,8 @@ def test_worktree_markdown_preview_and_context_actions(project, tmp_path, chrome
 @pytest.mark.parametrize("mode", ["truncated", "prunable", "bare"])
 def test_incomplete_or_inactive_worktree_listings_do_not_grant_access(project, tmp_path, monkeypatch, mode):
     client, sid = project
-    notes = add_worktree(client, tmp_path / 'release "quoted" 中文')
+    # a name git quotes in its listing; Windows allows no " in a name, so there a space and CJK must do
+    notes = add_worktree(client, tmp_path / ('release quoted 中文' if os.name == "nt" else 'release "quoted" 中文'))
     assert client.request(endpoint(sid, "file-preview", notes))[0] == 200
     real_git = workbench.git
 

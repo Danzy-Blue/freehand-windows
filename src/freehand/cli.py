@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -957,6 +958,8 @@ def cmd_web(args: argparse.Namespace) -> int:
         if not args.no_open:
             import webbrowser
             webbrowser.open(url)
+    if hasattr(signal, "SIGBREAK"):                 # Windows: Ctrl-Break (or a CTRL_BREAK_EVENT) stops it as Ctrl-C does
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

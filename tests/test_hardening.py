@@ -551,7 +551,7 @@ def test_snapshots_batch_restore_and_md_js_nested_links(tmp_path):
               f"vm.runInNewContext(fs.readFileSync({str(md_path)!r}, 'utf8'), ctx); "
               "const h = ctx.markdown('[see https://a.example](https://b.example)'); "
               "if ((h.match(/<a /g) || []).length !== 1) process.exit(1); console.log('ok');")
-        out = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=10)
+        out = subprocess.run([node, "-"], input=js, capture_output=True, encoding="utf-8", timeout=10)
         assert out.returncode == 0 and out.stdout.strip() == "ok"
 
 
@@ -577,5 +577,5 @@ def test_the_pages_markdown_reads_as_the_model_writes_it(source, wanted):
     js = (f"const fs=require('fs'), vm=require('vm'); const ctx={{}}; "
           f"vm.runInNewContext(fs.readFileSync({str(md_path)!r}, 'utf8'), ctx); "
           f"process.stdout.write(ctx.markdown({json.dumps(source)}));")
-    out = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=10)
+    out = subprocess.run([node, "-"], input=js, capture_output=True, encoding="utf-8", timeout=10)
     assert wanted in out.stdout, out.stdout

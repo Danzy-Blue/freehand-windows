@@ -33,6 +33,11 @@ ALWAYS_LEFT_OUT = ["node_modules/", ".venv/", "venv/", "__pycache__/", "*.pyc", 
                    ".ruff_cache/", ".tox/", ".DS_Store"]
 # The project's own .git/config is read by rev-parse here, and core.fsmonitor there would run a command it names.
 GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false")   # paths as they are: 说明.md, not "\350…"
+# A checkpoint keeps a file's bytes and undo puts the same bytes back. Git for Windows converts line endings by
+# default (core.autocrlf=true), and a project's .gitattributes can ask for it too: undo would then write CRLF into a
+# file that had LF. The store's own info/attributes outranks every other attributes file.
+BYTES_AS_THEY_ARE = ("-c", "core.autocrlf=false", "-c", "core.safecrlf=false")
+STORE_ATTRIBUTES = "* -text -eol -working-tree-encoding\n"
 IDENTITY = ["-c", "user.name=freehand", "-c", "user.email=freehand@localhost", "-c", "commit.gpgsign=false"]
 
 
@@ -102,6 +107,7 @@ class Snapshots:
         self._held = 0                               # how deep this process is inside the file lock
         self._flocked = False
         self._ignore_case: bool | None = None
+        self._attributes_ok = False
         home = Path.home().resolve()
         if workdir.resolve() in (home, Path("/")):
             self.disabled = f"undo is off when working directly in {workdir}"
@@ -155,8 +161,10 @@ class Snapshots:
         case = ["-c", "core.ignorecase=true"] if self._ignore_case else []
         with self._locked():
             try:
+                self._keep_bytes()
                 out = subprocess.run(
-                    [*GIT, *case, f"--git-dir={self.git_dir}", f"--work-tree={self.workdir}", *IDENTITY, *args],
+                    [*GIT, *BYTES_AS_THEY_ARE, *case, f"--git-dir={self.git_dir}", f"--work-tree={self.workdir}",
+                     *IDENTITY, *args],
                     cwd=self.workdir, capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S,
                     env=env)
             except FileNotFoundError:
@@ -169,6 +177,19 @@ class Snapshots:
         if check and out.returncode != 0:
             raise SnapshotError((out.stderr or out.stdout).strip()[:500])
         return out.stdout
+
+    def _keep_bytes(self) -> None:
+        """The store's attributes, written once it exists (stores made before this get them on their next use)."""
+        if self._attributes_ok or not (self.git_dir / "HEAD").exists():
+            return
+        info = self.git_dir / "info" / "attributes"
+        try:
+            if not info.exists() or info.read_text(encoding="utf-8") != STORE_ATTRIBUTES:
+                info.parent.mkdir(exist_ok=True)
+                info.write_text(STORE_ATTRIBUTES, encoding="utf-8", newline="\n")
+            self._attributes_ok = True
+        except OSError:
+            pass
 
     def entries(self) -> list[dict[str, Any]]:
         try:

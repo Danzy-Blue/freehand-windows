@@ -40,9 +40,9 @@ def many_branches(cwd: Path, count: int = 205) -> list[str]:
     repo(cwd)
     head = git(cwd, "rev-parse", "HEAD").strip()
     branches = [f"feature/{i:03d}" for i in range(count)]
-    subprocess.run(["git", "update-ref", "--stdin"], cwd=cwd,
-                   input="".join(f"create refs/heads/{branch} {head}\n" for branch in branches),
-                   text=True, capture_output=True, check=True)
+    subprocess.run(["git", "update-ref", "--stdin"], cwd=cwd,               # bytes: no \r\n on Windows
+                   input="".join(f"create refs/heads/{branch} {head}\n" for branch in branches).encode(),
+                   capture_output=True, check=True)
     git(cwd, "switch", branches[0])
     return [*branches, "main"]
 
@@ -87,7 +87,8 @@ def test_web_addresses_of_remotes():
 
 
 def test_commit_and_push_from_the_header_and_the_pr_page_without_gh(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(gitflow.shutil, "which", lambda name: None if name == "gh" else "/usr/bin/" + name)
+    which = gitflow.shutil.which                       # the one shutil: git is found through it too (on Windows)
+    monkeypatch.setattr(gitflow.shutil, "which", lambda name, *a, **k: None if name == "gh" else which(name, *a, **k))
     cwd = client.hub.cwd
     repo(cwd, tmp_path / "remote.git")
     git(cwd, "remote", "set-url", "--push", "origin", str(tmp_path / "remote.git"))

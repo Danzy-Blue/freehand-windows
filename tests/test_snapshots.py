@@ -296,6 +296,30 @@ def test_sessions_in_one_folder_share_one_store_and_a_repository_lends_its_objec
     assert [e["label"] for e in a.entries()] == ["first"]                # each session keeps its own checkpoints
 
 
+@pytest.mark.parametrize("autocrlf", ["true", "false"])
+def test_undo_puts_back_the_same_bytes_whatever_line_endings_git_is_told_to_use(tmp_path, monkeypatch, autocrlf):
+    # Git for Windows converts line endings by default, and a project can ask for it in .gitattributes
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(f"[core]\n\tautocrlf = {autocrlf}\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / ".gitattributes").write_bytes(b"*.txt text eol=crlf\n")
+    files = {"lf.txt": b"one\ntwo\n", "crlf.txt": b"one\r\ntwo\r\n", "mixed.md": b"a\r\nb\n"}
+    for name, data in files.items():
+        (work / name).write_bytes(data)
+    snaps = Snapshots(tmp_path / "s", work)
+    (tmp_path / "s").mkdir()
+    assert snaps.checkpoint("before")
+    for name in files:
+        (work / name).write_bytes(b"changed\n")
+    snaps.undo()
+    assert {name: (work / name).read_bytes() for name in files} == files
+
+
 def test_a_session_from_before_the_shared_store_keeps_its_own(tmp_path):
     work = tmp_path / "work"
     work.mkdir()

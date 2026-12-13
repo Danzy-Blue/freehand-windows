@@ -15,6 +15,8 @@ from freehand import acp_mcp, cli, mcp, session
 from freehand.runtime import agent
 from test_mcp import STDIO_SERVER
 
+NOT_WINDOWS = pytest.mark.skipif(os.name == "nt", reason="install.sh is for macOS and Linux; Windows has a setup.exe")
+
 
 def test_runtime_and_desktop_versions_match_the_package():
     assert agent.VERSION == freehand.__version__
@@ -135,6 +137,7 @@ def test_update_uses_the_installer(tmp_path):
     assert cli.update_command(tmp_path, Path(freehand.__file__)) is None     # this source checkout
 
 
+@NOT_WINDOWS
 def test_install_sh_says_how_to_reach_freehand_when_its_directory_is_not_on_path(tmp_path):
     # uv's installer puts its directory on PATH for new shells only; "next: freehand login" in this one would fail.
     import os
@@ -155,6 +158,7 @@ def test_install_sh_says_how_to_reach_freehand_when_its_directory_is_not_on_path
     assert "not on" not in run(f"{fake}:{tools}:/usr/bin:/bin")
 
 
+@NOT_WINDOWS
 def test_install_sh_builds_from_the_github_source_unless_told_otherwise(tmp_path):
     # Freehand is not on PyPI yet, so the one-line install must not ask uv for a package it cannot find there.
     import os
