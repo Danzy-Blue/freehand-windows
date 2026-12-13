@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -95,7 +96,7 @@ def test_the_models_command_shows_the_end_of_its_output_while_it_runs_and_ctrl_o
 
 def test_ctrl_o_shows_a_running_command_whole_with_every_line_of_a_heredoc():
     r, log, _ = screen()
-    out = Path(os.environ.get("TMPDIR", "/tmp")) / f"fh-tail-{os.getpid()}.txt"
+    out = Path(tempfile.gettempdir()) / f"fh-tail-{os.getpid()}.txt"
     command = "cat > notes.md << 'EOF'\nfirst line\nsecond line\nEOF\nwc -l notes.md"
     out.write_text(f"$ {command}\n3 notes.md\n")
     try:

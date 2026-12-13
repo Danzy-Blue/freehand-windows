@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -167,9 +168,26 @@ def make_session(tmp_path: Path, url: str, **config) -> Path:
     return h
 
 
+def has_mode(path, mode: int) -> bool:
+    """Whether *path* has the POSIX permission bits *mode*. Windows keeps access in ACLs (a profile folder is its
+    user's alone) and reports only a read-only bit, so there the bits say nothing and this is true."""
+    return os.name == "nt" or stat.S_IMODE(Path(path).stat().st_mode) == mode
+
+
 def run_runner(h: Path, timeout=120) -> subprocess.CompletedProcess:
-    return subprocess.run(["bash", str(h / "src" / "run.sh")], env={**os.environ, "FREEHAND_SESSION": str(h)},
-                          capture_output=True, text=True, timeout=timeout)
+    env = {**os.environ, "FREEHAND_SESSION": str(h)}
+    if os.name != "nt":
+        return subprocess.run(["bash", str(h / "src" / "run.sh")], env=env, capture_output=True, text=True,
+                              timeout=timeout)
+    # run.sh is the entry point of a Linux task container. On Windows do what it does, with this Python: the
+    # runtime under test is agent.py, and `bash` there is WSL's launcher, `python3` an App Store alias.
+    (h / "log").mkdir(exist_ok=True)
+    (h / ".state").mkdir(exist_ok=True)
+    with open(h / "log" / "stderr.log", "a") as stderr:
+        result = subprocess.run([sys.executable, "src/agent.py"], cwd=h, env=env, stdout=subprocess.PIPE,
+                                stderr=stderr, encoding="utf-8", errors="replace", timeout=timeout)
+    result.stderr = ""
+    return result
 
 
 def expected_prompt(h: Path, image_part: str = "an input_image part") -> str:

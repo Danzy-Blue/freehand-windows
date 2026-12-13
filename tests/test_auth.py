@@ -4,13 +4,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import stat
 import urllib.parse
 import urllib.request
 
 import pytest
 
-from fakes import FakeAuth, signed_in_store
+from fakes import FakeAuth, has_mode, signed_in_store
 from freehand.runtime import auth
 
 
@@ -60,7 +59,7 @@ def test_first_sign_in_registers_and_stores_credentials_privately(fake_auth, iso
     challenge = base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"].encode()).digest()).rstrip(b"=").decode()
     assert challenge == seen["code_challenge"]
 
-    assert stat.S_IMODE(store.path.stat().st_mode) == 0o600
+    assert has_mode(store.path, 0o600)
     saved = json.loads(store.path.read_text())
     assert saved["active"] == "user-1" and saved["accounts"]["user-1"]["refresh_token"] == "refresh-1"
 
@@ -172,10 +171,10 @@ def test_the_home_is_private_to_its_owner_even_if_an_older_version_left_it_open(
     fresh = tmp_path / "fresh"
     monkeypatch.setenv("FREEHAND_HOME", str(fresh))
     assert auth.home() == fresh
-    assert stat.S_IMODE(fresh.stat().st_mode) == 0o700
+    assert has_mode(fresh, 0o700)
     old = tmp_path / "old"
     old.mkdir(mode=0o755)
     old.chmod(0o755)
     monkeypatch.setenv("FREEHAND_HOME", str(old))
     auth.home()
-    assert stat.S_IMODE(old.stat().st_mode) == 0o700
+    assert has_mode(old, 0o700)

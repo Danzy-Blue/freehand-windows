@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import stat
 import sys
 import threading
 import time
@@ -21,7 +20,7 @@ from prompt_toolkit.utils import get_cwidth
 from rich.console import Console
 from rich.text import Text
 
-from fakes import FakeResponses, call, say
+from fakes import FakeResponses, call, has_mode, say
 from repl_driver import Driver, wait_until
 from test_mcp import STDIO_SERVER
 from freehand import brand, meter, session, style, tui, ui
@@ -369,7 +368,7 @@ def test_a_first_start_without_credentials_offers_the_ways_to_sign_in_and_takes_
     drv.send("sk-ant-never-shown\r")
     drv.back()
     assert providers.api_key("ANTHROPIC_API_KEY") == "sk-ant-never-shown"
-    assert stat.S_IMODE((isolated_home / "auth.json").stat().st_mode) == 0o600
+    assert has_mode(isolated_home / "auth.json", 0o600)
     assert "Anthropic API key saved in" in drv.out and "New sessions use Anthropic" in drv.out
     cfg = drv.app.agent.cfg                                       # the session that had no key gave way to one that has
     assert cfg["provider"] == "anthropic" and session.credentials_problem(cfg) is None

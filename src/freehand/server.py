@@ -698,7 +698,7 @@ class Hub:
             names = []
             for root, dirs, found in os.walk(cwd):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
-                names += [os.path.relpath(os.path.join(root, f), cwd) for f in found]
+                names += [os.path.relpath(os.path.join(root, f), cwd).replace(os.sep, "/") for f in found]
                 if len(names) > FILES_MAX:
                     break
         q = q.lower()

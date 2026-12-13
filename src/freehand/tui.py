@@ -590,13 +590,24 @@ class ShellMark(Processor):
                               display_to_source=lambda i: min(i, n) if i <= n else i - 1)
 
 
+def split_command(raw: str) -> list[str]:
+    """A command line from a setting such as $VISUAL, as words. On Windows a backslash separates folders rather than
+    escaping, and a path with spaces may be left unquoted (C:\\Program Files\\Notepad++\\notepad++.exe)."""
+    import shlex
+    if os.name != "nt":
+        return shlex.split(raw)
+    if os.path.isfile(raw.strip().strip('"')):
+        return [raw.strip().strip('"')]
+    return [w[1:-1] if len(w) > 1 and w[0] == w[-1] == '"' else w for w in shlex.split(raw, posix=False)]
+
+
 def editor_command(path: str, text: str) -> list[str]:
     """$VISUAL or $EDITOR (else nano or vi) on *path*, told to put the cursor at the end of *text* where its
     command line takes a place to start at: going on from where the input left off."""
-    import shlex
     import shutil
-    raw = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("nano" if shutil.which("nano") else "vi")
-    argv = shlex.split(raw) or ["vi"]
+    fallback = "nano" if shutil.which("nano") else "notepad" if os.name == "nt" else "vi"
+    raw = os.environ.get("VISUAL") or os.environ.get("EDITOR") or fallback
+    argv = split_command(raw) or [fallback]
     lines = text.split("\n")
     line, col = len(lines), len(lines[-1]) + 1
     found = shutil.which(argv[0])

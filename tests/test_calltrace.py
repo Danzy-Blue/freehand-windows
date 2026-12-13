@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from http.server import BaseHTTPRequestHandler
 
 from fakes import load_runtime, make_session, say, send_json, send_sse, stream_events
@@ -31,7 +32,7 @@ def test_requests_are_rebuilt_exactly_failures_kept_and_edits_name_what_they_cut
             if k == 1:
                 return send_json(self, 503, {"error": {"message": "overloaded, try again"}})
             if k in (2, 3):                                    # look around, then cut the transcript to its first item
-                cmd = "echo hello" if k == 2 else edit + str(h / "transcript.json")
+                cmd = "echo hello" if k == 2 else edit + shlex.quote(str(h / "transcript.json"))
                 out = [{"type": "function_call", "id": f"fc{k}", "call_id": f"c{k}", "name": "bash",
                         "arguments": json.dumps({"command": cmd})}]
             else:

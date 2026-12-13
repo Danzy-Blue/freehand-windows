@@ -55,11 +55,20 @@ def detached_kwargs() -> Dict[str, Any]:
     return {"creationflags": CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW}
 
 
+# taskkill runs through the Popen this module saw at import: code (or a test) that wraps subprocess.Popen to start
+# its own children must not see, or break, the stop of those same children.
+_POPEN = subprocess.Popen
+
+
 def _taskkill(pid: int, force: bool) -> None:
     args = ["taskkill", "/PID", str(int(pid)), "/T"] + (["/F"] if force else [])
     try:
-        subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=15, creationflags=CREATE_NO_WINDOW)
+        with _POPEN(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=CREATE_NO_WINDOW) as proc:
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
     except (OSError, subprocess.SubprocessError):
         pass
 

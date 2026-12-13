@@ -1,14 +1,19 @@
 """Appearance changes are terminal input, not keystrokes or messages to the model."""
 from __future__ import annotations
 
-import io
 import os
+
+import pytest
+
+if os.name == "nt":
+    pytest.skip("reads terminal modes with termios and drives a POSIX pseudo-terminal", allow_module_level=True)
+
+import io
 import re
 import termios
 import threading
 from types import SimpleNamespace
 
-import pytest
 from prompt_toolkit.document import Document
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.input.vt100_parser import Vt100Parser

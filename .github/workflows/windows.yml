@@ -63,6 +63,13 @@ jobs:
           node-version: "22"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - run: uv sync --locked --extra dev --python 3.12
+      - name: Set up the machine as the tests expect
+        # The tests' own shell scripts call python3, as on macOS and Linux, and the git repositories they make
+        # compare file contents byte for byte, which Git for Windows' default CRLF checkout would change.
+        shell: pwsh
+        run: |
+          Copy-Item .venv\Scripts\python.exe .venv\Scripts\python3.exe
+          git config --global core.autocrlf false
       - name: Core suite
         run: >-
           uv run --no-sync pytest -q --tb=short -rfE -o faulthandler_timeout=120 -p no:cacheprovider

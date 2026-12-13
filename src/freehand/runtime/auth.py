@@ -465,10 +465,13 @@ def google_credentials_file() -> Path | None:
     named = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
     if named:
         return Path(named).expanduser()
-    if os.name == "nt":
+    # as gcloud and google-auth look: $CLOUDSDK_CONFIG on every system, then the system's own place
+    if os.environ.get("CLOUDSDK_CONFIG"):
+        root = Path(os.environ["CLOUDSDK_CONFIG"])
+    elif os.name == "nt":
         root = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "gcloud"
     else:
-        root = Path(os.environ.get("CLOUDSDK_CONFIG") or Path.home() / ".config" / "gcloud")
+        root = Path.home() / ".config" / "gcloud"
     found = root / "application_default_credentials.json"
     return found if found.is_file() else None
 

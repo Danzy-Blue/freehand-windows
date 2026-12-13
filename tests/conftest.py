@@ -52,7 +52,23 @@ def chrome_binary():
     return chrome
 
 
+def _windows_without_a_console():
+    # prompt_toolkit's default output on Windows is the console, and a CI runner gives the tests none: the UI tests
+    # hand the prompt a DummyOutput, but patch_stdout writes through the default one. Make that a DummyOutput too.
+    # (The default session is shared by every thread, which a context-local session would not be.)
+    if os.name != "nt":
+        return
+    from prompt_toolkit.application import current
+    from prompt_toolkit.output import DummyOutput
+    from prompt_toolkit.output.defaults import create_output
+    try:
+        create_output()
+    except Exception:  # noqa: BLE001  (NoConsoleScreenBufferError)
+        current._current_app_session.get()._output = DummyOutput()
+
+
 def pytest_sessionstart(session):
+    _windows_without_a_console()
     # A shell without job control starts a background job (`pytest &`) with SIGINT ignored, and every process the
     # tests start would inherit that: the tests that interrupt one would then wait for an exit that never comes.
     import signal

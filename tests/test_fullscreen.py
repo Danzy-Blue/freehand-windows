@@ -1,9 +1,14 @@
 """The interactive session as a person runs it: its own process on a full screen in a pseudo-terminal."""
 from __future__ import annotations
 
-import re
+import os
 
 import pytest
+
+if os.name == "nt":
+    pytest.skip("drives freehand in a POSIX pseudo-terminal; Windows terminals use ConPTY", allow_module_level=True)
+
+import re
 
 from fakes import FakeResponses, say
 from freehand import session

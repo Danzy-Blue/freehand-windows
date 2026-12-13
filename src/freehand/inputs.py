@@ -35,13 +35,30 @@ def existing(raw: str, cwd: Path) -> Path | None:
     before AM/PM also finds the file macOS wrote with a narrow no-break space there, and the other way round."""
     path = Path(raw).expanduser()
     path = path if path.is_absolute() else cwd / path
-    if path.is_file():
+    if _is_file(path):
         return path
     for a, b in ((" ", "\u202f"), ("\u202f", " ")):
         other = Path(re.sub(a + r"(?=[AP]M\.\w+$)", b, str(path)))
-        if other != path and other.is_file():
+        if other != path and _is_file(other):
             return other
     return None
+
+
+def _is_file(path: Path) -> bool:
+    # On Windows a network path that cannot be reached (\\server\share, \\wsl.localhost when WSL is not running)
+    # raises instead of reading as absent.
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _unescape(raw: str) -> str:
+    """*raw* as a POSIX shell reads it: a backslash keeps the next character literal. On Windows a backslash is
+    also the folder separator, so there only an escaped space is unescaped (Screenshot\\ 1.png typed in Git Bash)."""
+    if sys.platform == "win32":
+        return re.sub(r"\\(?=[ \u00a0\u202f])", "", raw)
+    return re.sub(r"\\(.)", r"\1", raw)
 
 
 def _image_file(raw: str, cwd: Path, *, shell_escaped: bool) -> Path | None:
@@ -49,7 +66,7 @@ def _image_file(raw: str, cwd: Path, *, shell_escaped: bool) -> Path | None:
     path = existing(raw, cwd)
     if path is not None:
         return path
-    if PureWindowsPath(raw).is_absolute():
+    if PureWindowsPath(raw).is_absolute() and sys.platform != "win32":
         # Terminal can paste Windows paths into WSL unchanged; wslpath knows the actual drive and UNC mounts.
         if sys.platform != "linux":
             return None
@@ -62,7 +79,7 @@ def _image_file(raw: str, cwd: Path, *, shell_escaped: bool) -> Path | None:
             return existing(translated, cwd)
         return None
     if shell_escaped:
-        unescaped = re.sub(r"\\(.)", r"\1", raw)
+        unescaped = _unescape(raw)
         if unescaped != raw:
             return existing(unescaped, cwd)
     return None
@@ -98,7 +115,7 @@ class FileIndex:
         found: list[str] = []
         for dirpath, dirnames, filenames in os.walk(self.root):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
-            rel = os.path.relpath(dirpath, self.root)
+            rel = os.path.relpath(dirpath, self.root).replace(os.sep, "/")      # @src/app.py on Windows too
             found += [p for p in (f if rel == "." else f"{rel}/{f}" for f in filenames) if not GENERATED.search(p)]
             if len(found) >= MAX_FILES:
                 break
@@ -147,6 +164,8 @@ class ProjectHistory(FileHistory):
             with open(self.filename, "rb") as f:
                 for raw in f:
                     line = raw.decode("utf-8", errors="replace")
+                    if line.endswith("\r\n"):              # a file saved by a Windows editor
+                        line = line[:-2] + "\n"
                     if line.startswith("+"):
                         lines.append(line[1:])
                         continue

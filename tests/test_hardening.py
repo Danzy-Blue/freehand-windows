@@ -392,7 +392,7 @@ def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_tras
 
 @pytest.mark.parametrize("has_lock_file", [True, False], ids=["ran", "never-ran"])
 def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, isolated_home, monkeypatch):
-    import fcntl
+    from freehand.runtime import oscompat
     folder = session.create(None, interactive=True)
     lock = folder / ".state" / "session.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -405,9 +405,9 @@ def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, 
     def move(src, dst):
         with open(lock, "a+") as f:                               # what a turn starting in another Freehand does
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                oscompat.lock(f, blocking=False)
                 held.append(False)
-                fcntl.flock(f, fcntl.LOCK_UN)
+                oscompat.unlock(f)
             except BlockingIOError:
                 held.append(True)
         return real_move(src, dst)

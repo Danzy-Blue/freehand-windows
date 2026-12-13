@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 import pytest
 
+from fakes import has_mode
 from freehand import session, workbench, workbench_state
 from freehand.runtime import auth
 from freehand.snapshots import SnapshotError
@@ -58,7 +59,7 @@ def test_state_survives_server_ports_and_merges_separate_drafts(client, tmp_path
         assert other.request("/api/workbench/state", token=False)[0] == 403
         assert other.request("/api/workbench/state", {"changes": {}}, headers={"Origin": "https://bad.test"})[0] == 403
         assert post(other, "state", changes={"not-a-preference": "x"})[0] == 400
-        assert (auth.home() / "workbench.sqlite3").stat().st_mode & 0o777 == 0o600
+        assert has_mode(auth.home() / "workbench.sqlite3", 0o600)
     finally:
         other.close()
     assert post(client, "state", changes={"freehand.drafts": {"a": None}})[0] == 200

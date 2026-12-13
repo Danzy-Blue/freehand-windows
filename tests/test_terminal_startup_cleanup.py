@@ -1,9 +1,14 @@
 """An unsuccessful PTY setup must not consume a pair of file descriptors."""
 from __future__ import annotations
 
-import fcntl
+import os
 
 import pytest
+
+if os.name == "nt":
+    pytest.skip("checks the POSIX pty setup; Windows terminals use ConPTY", allow_module_level=True)
+
+import fcntl
 
 from freehand import terminals
 
