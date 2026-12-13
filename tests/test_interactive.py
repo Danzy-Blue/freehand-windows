@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import signal
 import subprocess
 import threading
 import time
@@ -14,7 +12,8 @@ from prompt_toolkit.key_binding import KeyPress
 from prompt_toolkit.keys import Keys
 from rich.console import Console
 
-from fakes import FakeResponses, call, developer_texts, load_runtime, make_session, say, transcript
+from fakes import (SHELL_PID, FakeResponses, call, developer_texts, interrupt_main_after, load_runtime, make_session,
+                   pid_alive, say, transcript)
 from repl_driver import Driver, wait_until
 from freehand import cli, session, ui
 from freehand.runtime import agent as runtime, progress
@@ -104,20 +103,19 @@ def test_an_interrupt_closes_open_tool_calls_and_tells_the_model(tmp_path):
 
 
 def test_ctrl_c_during_a_command_kills_its_process_group(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="echo $$ > pid; sleep 30")]])
+    srv = FakeResponses([[call("bash", 1, command=f"{SHELL_PID} > pid; sleep 30")]])
     try:
         h = make_session(tmp_path, srv.url)
         agent = load_runtime(h).Agent(h)
         agent.start()
-        threading.Timer(1.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
+        interrupt_main_after(1.5)
         with pytest.raises(KeyboardInterrupt):
             agent.submit("sleep")
     finally:
         srv.close()
     pid = int((tmp_path / "work" / "pid").read_text())
     time.sleep(0.2)
-    alive = subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
-    assert not alive
+    assert not pid_alive(pid)
 
 
 def test_reasoning_items_rejected_after_a_model_switch_are_dropped(tmp_path):
@@ -317,7 +315,7 @@ def test_typing_while_the_model_works_is_delivered_at_its_next_step(tmp_path):
 
 
 def test_esc_stops_a_running_command_and_the_session_goes_on(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="echo $$ > pid; sleep 30")], [say("Stopped, as you asked.")]])
+    srv = FakeResponses([[call("bash", 1, command=f"{SHELL_PID} > pid; sleep 30")], [say("Stopped, as you asked.")]])
     try:
         session.save_setting("api_base", srv.url)
         drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
@@ -329,7 +327,7 @@ def test_esc_stops_a_running_command_and_the_session_goes_on(tmp_path):
         assert time.time() - t0 < 5
         assert "Interrupted" in drv.out
         pid = int((tmp_path / "pid").read_text())
-        wait_until(lambda: subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode != 0,
+        wait_until(lambda: not pid_alive(pid),
                    what="the command's process to exit")
         drv.turn("ok, what happened?")
         drv.quit()

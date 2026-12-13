@@ -45,11 +45,28 @@ jobs:
           $env:OPENAI_API_KEY = "ci-placeholder"
           uv run --no-sync freehand doctor
           exit 0
-      # Upstream's whole core suite, for information: much of it still drives POSIX terminals directly.
-      - name: Upstream core suite (informational)
-        continue-on-error: true
-        timeout-minutes: 30
-        run: uv run --no-sync pytest -v --tb=short -rfE -o faulthandler_timeout=120 --suite=core -p no:cacheprovider --continue-on-collection-errors
+
+  suite:
+    name: Upstream core suite on Windows (shard ${{ matrix.shard }}/3)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv sync --locked --extra dev --python 3.12
+      - name: Core suite
+        run: >-
+          uv run --no-sync pytest -q --tb=short -rfE -o faulthandler_timeout=120 -p no:cacheprovider
+          --suite=core --shard=${{ matrix.shard }}/3 --continue-on-collection-errors
 
   build:
     name: Build CLI bundle and installer

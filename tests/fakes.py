@@ -23,6 +23,37 @@ PROMPT = PKG / "prompt.md"
 TEST_PRICING = {"input": 1e-5, "cached_input": 1e-6, "output": 5e-5}
 
 
+# The shell's own PID as the OS knows it: Git Bash's $$ is an MSYS PID, so ask MSYS for the Windows one.
+SHELL_PID = "cat /proc/$$/winpid" if os.name == "nt" else "echo $$"
+
+
+def pid_alive(pid: int) -> bool:
+    if os.name != "nt":
+        return subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = kernel32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def interrupt_main_after(seconds: float) -> threading.Timer:
+    """Deliver what Ctrl+C delivers to the test process. os.kill(own pid, SIGINT) terminates it on Windows."""
+    if os.name == "nt":
+        import _thread
+        timer = threading.Timer(seconds, _thread.interrupt_main)
+    else:
+        import signal
+        timer = threading.Timer(seconds, lambda: os.kill(os.getpid(), signal.SIGINT))
+    timer.start()
+    return timer
+
+
 def load_runtime(session: Path):
     os.environ["FREEHAND_SESSION"] = str(session)
     spec = importlib.util.spec_from_file_location("freehand_runtime_under_test", RUNTIME / "agent.py")
