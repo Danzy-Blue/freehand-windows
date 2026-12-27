@@ -28,7 +28,7 @@ requires-python = ">=3.10"
 # containers; anthropic is imported only when the Anthropic provider is used.
 # SDK 2.x changes API-key authentication; compatible endpoints still require x-api-key.
 # pywinpty provides the integrated terminal's ConPTY on Windows (the Windows port).
-dependencies = ["prompt_toolkit>=3.0.43", "rich>=13.7", "anthropic>=1.13,<2",
+dependencies = ["prompt_toolkit>=3.0.43", "rich>=13.7", "anthropic>=1.13,<3",
                 "pywinpty>=2.0.13,<4; sys_platform == 'win32'"]
 
 [project.urls]
